@@ -58,6 +58,8 @@ const shared = {
   factsView: 'readonly', talkView: 'readonly', askView: 'readonly', askChanged: 'readonly',
   // fleet.js
   FLEET_ACTIONS: 'readonly', DOTS: 'readonly', fleetCard: 'readonly', fleetRow: 'readonly',
+  // control.js
+  CONTROL_ACTIONS: 'readonly', controlCard: 'readonly',
   // learn.js
   learn: 'writable', loadLearned: 'readonly', span: 'readonly', since: 'readonly',
   terminal: 'readonly', learned: 'readonly', results: 'readonly', learnDo: 'readonly',

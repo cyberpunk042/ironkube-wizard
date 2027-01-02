@@ -146,6 +146,12 @@ The box "As a pull request" in steps 4 and 7: the address, every line that would
 
 All your clusters side by side, on the home screen.
 
+### static/control.js
+
+[`internal/web/static/control.js`](../../internal/web/static/control.js)
+
+Read-only control-plane card on the home screen inspecting mutation lock, journal, reconciliation, simulation, providers, compliance evidence, security graph, saved and unified revisions, evidence chain, and audit timeline on demand over authenticated GET endpoints.
+
 ### static/move.js
 
 [`internal/web/static/move.js`](../../internal/web/static/move.js)
