@@ -184,6 +184,7 @@ spec:
 		{"-watch"},
 		{"-audit-log", filepath.Join(dir, "audit.jsonl")},
 		{"-audit-webhook", "https://example.com/audit"},
+		{"-otlp-endpoint", "https://otel.example.com/v1/metrics"},
 		{"-flux-out", filepath.Join(dir, "flux")},
 		{"-flux-source", "infra"},
 		{"-evidence-dir", dir + "/ev"},

@@ -466,6 +466,7 @@ func reconcile(args []string) int {
 	evidenceDir := f.String("evidence-dir", "", "optional append-only diamondkube-evidence directory (requires -intent)")
 	auditLog := f.String("audit-log", "", "optional append-only hash-chained JSONL audit log file for -every")
 	auditWebhook := f.String("audit-webhook", "", "optional HTTPS audit webhook URL for -every (secret from DIAMONDKUBE_AUDIT_WEBHOOK_SECRET)")
+	otlpEndpoint := f.String("otlp-endpoint", "", "optional HTTPS OTLP/JSON HTTP /v1/metrics endpoint for -every")
 	healthListen := f.String("health-listen", "", "optional HTTP address for read-only /healthz and /status (requires -every)")
 	showProviders := f.Bool("providers", false, "include standardized per-provider status in the output")
 	complianceFlag := f.String("compliance", "", "optional CompliancePack YAML/JSON file (or 'baseline') to evaluate live")
@@ -555,8 +556,8 @@ func reconcile(args []string) int {
 	if *every < 0 {
 		return fail(errors.New("-every must be positive"))
 	}
-	if (*healthListen != "" || *stateFile != "" || *leaderElect || *watchEvents || *auditLog != "" || *auditWebhook != "") && *every == 0 {
-		return fail(errors.New("-health-listen, -state-file, -leader-elect, -watch, -audit-log and -audit-webhook require -every"))
+	if (*healthListen != "" || *stateFile != "" || *leaderElect || *watchEvents || *auditLog != "" || *auditWebhook != "" || *otlpEndpoint != "") && *every == 0 {
+		return fail(errors.New("-health-listen, -state-file, -leader-elect, -watch, -audit-log, -audit-webhook and -otlp-endpoint require -every"))
 	}
 	if *auditWebhook != "" && *auditLog == "" {
 		return fail(errors.New("-audit-webhook requires -audit-log so webhook events are durably chained locally first"))
@@ -627,7 +628,7 @@ func reconcile(args []string) int {
 		if applied != nil {
 			c.SetBrand(applied.Answers.Name)
 		}
-		if err := runReconcileLoop(ctx, c, o.file, intent, intentDigest, *every, *evidenceDir, *healthListen, *stateFile, *auditLog, *auditWebhook, *leaderElect, *watchEvents, *leaderNamespace); err != nil && !errors.Is(err, context.Canceled) {
+		if err := runReconcileLoop(ctx, c, o.file, intent, intentDigest, *every, *evidenceDir, *healthListen, *stateFile, *auditLog, *auditWebhook, *otlpEndpoint, *leaderElect, *watchEvents, *leaderNamespace); err != nil && !errors.Is(err, context.Canceled) {
 			return fail(err)
 		}
 		return 0
@@ -1037,16 +1038,23 @@ func reconcileHealthHandler(ctrl *guard.Controller) http.Handler {
 }
 
 // runReconcileLoop runs a strictly observe-only Controller loop until ctx is cancelled.
-func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, intent *guard.SecurityIntent, intentDigest string, every time.Duration, evidenceDir, healthListen, stateFile, auditLog, auditWebhook string, leaderElect, watchEvents bool, leaderNamespace string) error {
+func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, intent *guard.SecurityIntent, intentDigest string, every time.Duration, evidenceDir, healthListen, stateFile, auditLog, auditWebhook, otlpEndpoint string, leaderElect, watchEvents bool, leaderNamespace string) error {
 	if leaderElect {
 		return c.NewLeaderElector(leaderNamespace, "", 0).RunAsLeader(ctx, func(worker context.Context) error {
-			return runReconcileLoop(worker, c, recordPath, intent, intentDigest, every, evidenceDir, healthListen, stateFile, auditLog, auditWebhook, false, watchEvents, "")
+			return runReconcileLoop(worker, c, recordPath, intent, intentDigest, every, evidenceDir, healthListen, stateFile, auditLog, auditWebhook, otlpEndpoint, false, watchEvents, "")
 		})
 	}
 	var (
 		auditSink *guard.JSONLAuditSink
 		hookSink  *guard.WebhookAuditSink
+		otlpExp   *guard.OTLPExporter
 	)
+	if otlpEndpoint != "" {
+		var err error
+		if otlpExp, err = guard.NewOTLPExporter(otlpEndpoint, 10*time.Second); err != nil {
+			return fmt.Errorf("configure OTLP exporter: %w", err)
+		}
+	}
 	if auditLog != "" {
 		var err error
 		if auditSink, err = guard.OpenJSONLAuditSink(auditLog); err != nil {
@@ -1192,6 +1200,21 @@ func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, 
 			if hookSink != nil && emitted != nil {
 				if err := hookSink.Emit(ctx, emitted); err != nil {
 					fmt.Fprintln(os.Stderr, "diamondkube reconcile: audit webhook:", err)
+				}
+			}
+			if otlpExp != nil {
+				var conflicts *guard.ConflictReport
+				if lastReport != nil {
+					conflicts = guard.DetectPolicyConflicts(lastReport)
+				}
+				if err := otlpExp.ExportMetrics(ctx, guard.OTLPInput{
+					Cluster:   clusterID,
+					Status:    s,
+					Healthy:   s.Err == "",
+					Conflicts: conflicts,
+					At:        s.At,
+				}); err != nil {
+					fmt.Fprintln(os.Stderr, "diamondkube reconcile: OTLP metrics:", err)
 				}
 			}
 		},

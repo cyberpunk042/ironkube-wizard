@@ -65,6 +65,7 @@ They run with `go test ./...`. Most of them give `BuildPlan()` or a smaller func
 | [`evidence_anchor_test.go`](../../internal/guard/evidence_anchor_test.go) | Ed25519 evidence chain anchor signing, truncation/untrusted-key/rebuilt-chain rejection, and exclusive save/load round-trips |
 | [`evidence_retention_test.go`](../../internal/guard/evidence_retention_test.go) | Read-only `PlanEvidenceRetention()` preview, `keepMin` preservation, stale-digest refusal, exclusive archiving, and safe pruning |
 | [`audit_sink_test.go`](../../internal/guard/audit_sink_test.go) | Hash-chained `JSONLAuditSink` emit/resume/tamper detection and HMAC-SHA256 `WebhookAuditSink` TLS/secret/credential validation |
+| [`otel_export_test.go`](../../internal/guard/otel_export_test.go) | Zero-dependency OTLP/JSON metrics formatting, HTTPS/credential validation, and HTTP collector POST export |
 | [`compliance_test.go`](../../internal/guard/compliance_test.go) | Compliance-as-code pack validation, baseline and custom YAML evaluation, non-certification disclaimer, and strict unknown-field rejection |
 | [`provider_test.go`](../../internal/guard/provider_test.go) | Standardized provider registry availability and effective assurance mapping across `kyverno`, `calico`, `cilium`, `istio`, `linkerd`, `kubearmor`, `tetragon`, and `trivy` |
 | [`impact_test.go`](../../internal/guard/impact_test.go) | Blast-radius `AnalyzePlanImpact()` accounting for namespaces, cluster-scoped steps, GitOps handoffs, exposed apps, attack paths, and explicit unknown effects |
