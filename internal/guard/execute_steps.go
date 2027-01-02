@@ -16,23 +16,24 @@ import (
 // Only the exact create, update, and delete steps authorized in Plan may execute, verified
 // against Desired payloads and live Kubernetes UID/ResourceVersion preconditions.
 type ExecuteStepsRequest struct {
-	IntentDigest     string
-	Desired          *Plan
-	Applied          *Record
-	Plan             *RemediationPlan
-	Approval         *PlanApproval
-	ExtraApprovals   []*PlanApproval
-	Policy           AuthorizationPolicy
-	ProviderReady    map[string]bool
-	PreviousEvidence string
-	EvidenceDir      string
-	ProvenanceDir    string
-	Compiled         *CompiledIntent
-	RecordDigest     string
-	Exceptions       []ExceptionEvaluation
-	Proofs           func(context.Context) ([]Proof, error)
-	Now              func() time.Time
-	commitRecord     func(context.Context) (*RevisionSummary, error)
+	IntentDigest       string
+	Desired            *Plan
+	Applied            *Record
+	Plan               *RemediationPlan
+	Approval           *PlanApproval
+	ExtraApprovals     []*PlanApproval
+	Policy             AuthorizationPolicy
+	ProviderReady      map[string]bool
+	PreviousEvidence   string
+	EvidenceDir        string
+	ProvenanceDir      string
+	IntentRevisionsDir string
+	Compiled           *CompiledIntent
+	RecordDigest       string
+	Exceptions         []ExceptionEvaluation
+	Proofs             func(context.Context) ([]Proof, error)
+	Now                func() time.Time
+	commitRecord       func(context.Context) (*RevisionSummary, error)
 }
 
 // ExecuteApprovedSteps executes only the exact approved create, update, and delete steps

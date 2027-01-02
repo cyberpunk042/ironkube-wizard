@@ -67,4 +67,10 @@ spec:
 			t.Errorf("expected extraction failure for %q", bad)
 		}
 	}
+
+	brief := guard.BuildInvestigationBrief(nil, nil, nil, nil)
+	invPrompt := InvestigationPrompt(brief, []string{ref})
+	if !strings.Contains(invPrompt, "DK-FACTS-") || !strings.Contains(invPrompt, "Investigation brief:") || !strings.Contains(invPrompt, ref) {
+		t.Fatalf("unexpected investigation prompt:\n%s", invPrompt)
+	}
 }
