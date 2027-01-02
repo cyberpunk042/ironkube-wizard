@@ -62,7 +62,7 @@
 //
 // Working out the policies:
 //
-//   - intent.go, intent_compile.go, intent_inherit.go, reconcile_threeway.go, remediation.go, approval.go, approval_quorum.go, security_exception.go, proposal.go: versioned SecurityIntent model, inheritance, compilation, three-way reconciliation, remediation planning, approval gates, multi-approver quorum verification, managed SecurityExceptions and AI proposal gating
+//   - intent.go, intent_compile.go, intent_inherit.go, reconcile_threeway.go, remediation.go, approval.go, approval_quorum.go, security_exception.go, exception_sign.go, proposal.go: versioned SecurityIntent model, inheritance, compilation, three-way reconciliation, remediation planning, approval gates, multi-approver quorum verification, managed SecurityExceptions, Ed25519-signed/revocable exceptions, and AI proposal gating
 //   - plan.go: [Choices], BuildPlan and [Plan]
 //   - rules.go: the rules for starting an app
 //   - exceptions.go: what well-known tools need that the rules forbid

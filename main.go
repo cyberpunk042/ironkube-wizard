@@ -465,6 +465,7 @@ func reconcile(args []string) int {
 	watchEvents := f.Bool("watch", false, "trigger -every reconciliation on Kubernetes policy watch events (coalesced)")
 	evidenceDir := f.String("evidence-dir", "", "optional append-only diamondkube-evidence directory (requires -intent)")
 	auditLog := f.String("audit-log", "", "optional append-only hash-chained JSONL audit log file for -every")
+	auditWebhook := f.String("audit-webhook", "", "optional HTTPS audit webhook URL for -every (secret from DIAMONDKUBE_AUDIT_WEBHOOK_SECRET)")
 	healthListen := f.String("health-listen", "", "optional HTTP address for read-only /healthz and /status (requires -every)")
 	showProviders := f.Bool("providers", false, "include standardized per-provider status in the output")
 	complianceFlag := f.String("compliance", "", "optional CompliancePack YAML/JSON file (or 'baseline') to evaluate live")
@@ -554,8 +555,11 @@ func reconcile(args []string) int {
 	if *every < 0 {
 		return fail(errors.New("-every must be positive"))
 	}
-	if (*healthListen != "" || *stateFile != "" || *leaderElect || *watchEvents || *auditLog != "") && *every == 0 {
-		return fail(errors.New("-health-listen, -state-file, -leader-elect, -watch and -audit-log require -every"))
+	if (*healthListen != "" || *stateFile != "" || *leaderElect || *watchEvents || *auditLog != "" || *auditWebhook != "") && *every == 0 {
+		return fail(errors.New("-health-listen, -state-file, -leader-elect, -watch, -audit-log and -audit-webhook require -every"))
+	}
+	if *auditWebhook != "" && *auditLog == "" {
+		return fail(errors.New("-audit-webhook requires -audit-log so webhook events are durably chained locally first"))
 	}
 	if *evidenceDir != "" && *intentPath == "" {
 		return fail(errors.New("-evidence-dir requires -intent"))
@@ -623,7 +627,7 @@ func reconcile(args []string) int {
 		if applied != nil {
 			c.SetBrand(applied.Answers.Name)
 		}
-		if err := runReconcileLoop(ctx, c, o.file, intent, intentDigest, *every, *evidenceDir, *healthListen, *stateFile, *auditLog, *leaderElect, *watchEvents, *leaderNamespace); err != nil && !errors.Is(err, context.Canceled) {
+		if err := runReconcileLoop(ctx, c, o.file, intent, intentDigest, *every, *evidenceDir, *healthListen, *stateFile, *auditLog, *auditWebhook, *leaderElect, *watchEvents, *leaderNamespace); err != nil && !errors.Is(err, context.Canceled) {
 			return fail(err)
 		}
 		return 0
@@ -1024,17 +1028,27 @@ func reconcileHealthHandler(ctrl *guard.Controller) http.Handler {
 }
 
 // runReconcileLoop runs a strictly observe-only Controller loop until ctx is cancelled.
-func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, intent *guard.SecurityIntent, intentDigest string, every time.Duration, evidenceDir, healthListen, stateFile, auditLog string, leaderElect, watchEvents bool, leaderNamespace string) error {
+func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, intent *guard.SecurityIntent, intentDigest string, every time.Duration, evidenceDir, healthListen, stateFile, auditLog, auditWebhook string, leaderElect, watchEvents bool, leaderNamespace string) error {
 	if leaderElect {
 		return c.NewLeaderElector(leaderNamespace, "", 0).RunAsLeader(ctx, func(worker context.Context) error {
-			return runReconcileLoop(worker, c, recordPath, intent, intentDigest, every, evidenceDir, healthListen, stateFile, auditLog, false, watchEvents, "")
+			return runReconcileLoop(worker, c, recordPath, intent, intentDigest, every, evidenceDir, healthListen, stateFile, auditLog, auditWebhook, false, watchEvents, "")
 		})
 	}
-	var auditSink *guard.JSONLAuditSink
+	var (
+		auditSink *guard.JSONLAuditSink
+		hookSink  *guard.WebhookAuditSink
+	)
 	if auditLog != "" {
 		var err error
 		if auditSink, err = guard.OpenJSONLAuditSink(auditLog); err != nil {
 			return fmt.Errorf("open audit log: %w", err)
+		}
+	}
+	if auditWebhook != "" {
+		secret := os.Getenv("DIAMONDKUBE_AUDIT_WEBHOOK_SECRET")
+		var err error
+		if hookSink, err = guard.NewWebhookAuditSink(auditWebhook, []byte(secret), 10*time.Second); err != nil {
+			return fmt.Errorf("configure audit webhook: %w", err)
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -1146,12 +1160,14 @@ func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, 
 					cancel()
 				}
 			}
+			var emitted *guard.AuditEvent
 			if auditSink != nil {
 				outcome := s.Reconciliation
 				if s.Err != "" {
 					outcome = "error"
 				}
-				if _, err := auditSink.Emit(guard.AuditEvent{
+				var err error
+				if emitted, err = auditSink.Emit(guard.AuditEvent{
 					At:      s.At,
 					Cluster: clusterID,
 					Kind:    "cycle",
@@ -1161,6 +1177,12 @@ func runReconcileLoop(ctx context.Context, c *guard.Cluster, recordPath string, 
 				}); err != nil {
 					persistErr = fmt.Errorf("append audit log: %w", err)
 					cancel()
+					return
+				}
+			}
+			if hookSink != nil && emitted != nil {
+				if err := hookSink.Emit(ctx, emitted); err != nil {
+					fmt.Fprintln(os.Stderr, "diamondkube reconcile: audit webhook:", err)
 				}
 			}
 		},
@@ -1240,9 +1262,12 @@ func govern(args []string) int {
 	postureFile := f.String("posture", "", "optional EffectivePosture JSON file for -compliance")
 	verifyApproval := f.String("verify-approval", "", "PlanApproval YAML/JSON file to verify offline")
 	verifyAuditLog := f.String("verify-audit-log", "", "JSONL audit log file to verify offline")
+	verifyException := f.String("verify-exception", "", "SignedSecurityException YAML/JSON file to verify and evaluate offline")
 	intentRevisions := f.String("intent-revisions", "", "directory containing a diamondkube-intent-revisions ControlRevision chain to verify offline")
 	retainDays := f.Int("retain-days", 0, "optional read-only retention preview age in days for -evidence")
 	keepMin := f.Int("keep-min", 1, "minimum newest bundles to keep for -evidence -retain-days")
+	archivePath := f.String("archive", "", "output JSON archive file for confirmed -evidence -retain-days pruning")
+	confirmDigest := f.String("confirm-digest", "", "plan digest confirming -evidence -retain-days -archive pruning")
 	extraApprovals := f.String("extra-approvals", "", "optional comma-separated additional PlanApproval files for -quorum verification")
 	quorum := f.Int("quorum", 0, "optional minimum distinct valid approvals required with -verify-approval and -plan")
 	planFile := f.String("plan", "", "optional RemediationPlan JSON/YAML file for quorum verification with -verify-approval")
@@ -1290,21 +1315,24 @@ func govern(args []string) int {
 	if *retainDays < 0 {
 		return fail(errors.New("-retain-days must be positive"))
 	}
+	if (*archivePath != "" || *confirmDigest != "") && (*evidence == "" || *retainDays == 0 || *archivePath == "" || *confirmDigest == "") {
+		return fail(errors.New("-archive and -confirm-digest must both be provided with -evidence and -retain-days"))
+	}
 	modes := 0
-	for _, s := range []string{*inherit, *exceptions, *proposal, *rollout, *rolloutState, *evidence, *provenance, *verifyApproval, *verifyAuditLog, *intentRevisions, *compliance, *keygenDir, *createApproval, *anchorEvidence} {
+	for _, s := range []string{*inherit, *exceptions, *proposal, *rollout, *rolloutState, *evidence, *provenance, *verifyApproval, *verifyAuditLog, *verifyException, *intentRevisions, *compliance, *keygenDir, *createApproval, *anchorEvidence} {
 		if s != "" {
 			modes++
 		}
 	}
 	if *auditReport {
-		if modes > 0 && (*inherit != "" || *exceptions != "" || *proposal != "" || *rollout != "" || *verifyApproval != "" || *verifyAuditLog != "" || *intentRevisions != "" || *keygenDir != "" || *createApproval != "" || *anchorEvidence != "") {
+		if modes > 0 && (*inherit != "" || *exceptions != "" || *proposal != "" || *rollout != "" || *verifyApproval != "" || *verifyAuditLog != "" || *verifyException != "" || *intentRevisions != "" || *keygenDir != "" || *createApproval != "" || *anchorEvidence != "") {
 			return fail(errors.New("-audit-report only combines with -evidence, -provenance, -rollout-state, -compliance, -posture, -revisions-file and -cluster"))
 		}
 		if *asJSON && *asMarkdown {
 			return fail(errors.New("use either -json or -markdown, not both"))
 		}
 	} else if modes != 1 {
-		return fail(errors.New("specify exactly one of -inherit, -exceptions, -proposal, -rollout, -rollout-state, -evidence, -provenance, -verify-approval, -verify-audit-log, -intent-revisions, -compliance, -keygen, -create-approval, -anchor-evidence or -audit-report"))
+		return fail(errors.New("specify exactly one of -inherit, -exceptions, -proposal, -rollout, -rollout-state, -evidence, -provenance, -verify-approval, -verify-audit-log, -verify-exception, -intent-revisions, -compliance, -keygen, -create-approval, -anchor-evidence or -audit-report"))
 	}
 	loadTrustedKey := loadEd25519PublicKey
 	loadPrivateKey := func(path string) (ed25519.PrivateKey, error) {
@@ -1324,8 +1352,8 @@ func govern(args []string) int {
 	if *postureFile != "" && *compliance == "" {
 		return fail(errors.New("-posture requires -compliance"))
 	}
-	if *trustedKey != "" && *verifyApproval == "" && *anchor == "" {
-		return fail(errors.New("-trusted-key requires -verify-approval or -anchor"))
+	if *trustedKey != "" && *verifyApproval == "" && *verifyException == "" && *anchor == "" {
+		return fail(errors.New("-trusted-key requires -verify-approval, -verify-exception or -anchor"))
 	}
 	writeJSON := func(v any) int {
 		e := json.NewEncoder(os.Stdout)
@@ -1576,8 +1604,49 @@ func govern(args []string) int {
 		return 0
 	}
 
+	if *verifyException != "" {
+		se, err := guard.LoadSignedSecurityException(*verifyException)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "diamondkube govern:", err)
+			return 1
+		}
+		var keys []ed25519.PublicKey
+		if *trustedKey != "" {
+			if keys, err = loadTrustedKey(*trustedKey); err != nil {
+				return fail(err)
+			}
+		}
+		ev := se.Evaluate(time.Now(), keys)
+		if *asJSON {
+			if code := writeJSON(ev); code != 0 {
+				return code
+			}
+		} else {
+			fmt.Printf("Exception %s status=%s usable=%v\n", ev.Name, ev.Status, ev.Usable)
+		}
+		if !ev.Usable {
+			return 1
+		}
+		return 0
+	}
+
 	if *evidence != "" {
 		if *retainDays > 0 {
+			if *archivePath != "" {
+				arch, rp, err := guard.ArchiveAndPruneEvidence(*evidence, *archivePath, *retainDays, *keepMin, *confirmDigest, time.Now())
+				if err != nil {
+					return fail(err)
+				}
+				if *asJSON {
+					return writeJSON(map[string]any{"archive": arch, "plan": rp})
+				}
+				count := 0
+				if arch != nil {
+					count = arch.Count
+				}
+				fmt.Printf("Archived and pruned %d evidence bundle(s) to %s\n", count, *archivePath)
+				return 0
+			}
 			rp, err := guard.PlanEvidenceRetention(*evidence, *retainDays, *keepMin, time.Now())
 			if err != nil {
 				return fail(err)

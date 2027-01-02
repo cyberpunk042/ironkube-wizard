@@ -59,6 +59,12 @@ Enforces M-of-N distinct-approver quorum authorization via `AuthorizeRemediation
 
 Defines first-class, owned, expiring `SecurityException` (`diamondkube.io/v1alpha1`) objects with strict YAML/JSON parsing and canonical SHA-256 digests. `EvaluateSecurityExceptions()` deterministically flags expired, expiring-soon (within 14 days), unapproved, overly broad (wildcards, missing expiry, or lifetime over 1 year), and invalid exceptions, marking only `active` and `expiring-soon` exceptions usable.
 
+### exception_sign.go
+
+[`internal/guard/exception_sign.go`](../../internal/guard/exception_sign.go)
+
+Wraps `SecurityException` with detached Ed25519 approval signatures (`Sign()`, `VerifySignature()`) and explicit revocation (`Revoke()`, `ExceptionRevoked`), reusing `matchTrustedEd25519()`, `writeExclusiveJSON()`, and `readBoundedFile()` from `approval.go`. Exposed offline via `diamondkube govern -verify-exception`.
+
 ### effective.go
 
 [`internal/guard/effective.go`](../../internal/guard/effective.go)
