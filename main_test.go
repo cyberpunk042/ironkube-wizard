@@ -601,7 +601,7 @@ func TestGovernCLI(t *testing.T) {
 // are three hand-written lists of the same commands; this keeps them
 // agreeing when a subcommand is added.
 func TestUsageListsEveryCommand(t *testing.T) {
-	commands := []string{"mutation-lock", "mutation-journal", "check", "export", "watch", "learn", "clusters", "compare", "revisions", "reconcile", "govern", "mcp", "report", "version"}
+	commands := []string{"mutation-lock", "mutation-journal", "check", "export", "watch", "learn", "clusters", "compare", "revisions", "reconcile", "govern", "queue", "mcp", "report", "version"}
 	for _, c := range commands {
 		if !strings.Contains(usage, "diamondkube "+c+" ") && !strings.Contains(usage, "diamondkube "+c+"\n") {
 			t.Errorf("usage does not list %q", c)
@@ -748,5 +748,64 @@ func TestIntentReconciliationCapabilityGap(t *testing.T) {
 		if got := intentReconciliation(guard.ThreeWayConverged, tc.compiled); got != tc.want {
 			t.Errorf("compiled=%+v: got %s want %s", tc.compiled, got, tc.want)
 		}
+	}
+}
+
+func TestRemediationQueueCLI(t *testing.T) {
+	dir := t.TempDir()
+	queueDir := filepath.Join(dir, "queue")
+	plan, err := guard.BuildRemediationPlan(&guard.ThreeWayReport{Items: []guard.ThreeWayItem{{
+		Key: "NetworkPolicy/shop/deny", Status: guard.ThreeWayDesiredChanged, Action: "create", DesiredSHA256: strings.Repeat("a", 64),
+	}}}, guard.IntentRemediationApprovalRequired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	planFile := filepath.Join(dir, "plan.json")
+	if err := os.WriteFile(planFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	intent := strings.Repeat("b", 64)
+	run := func(args ...string) int {
+		return remediationQueue(append([]string{"-dir", queueDir}, args...))
+	}
+	if run("-enqueue", planFile, "-cluster", "cluster", "-intent-digest", intent) != 0 {
+		t.Fatal("enqueue failed")
+	}
+	q, err := guard.LoadRemediationQueue(queueDir)
+	if err != nil || len(q.Entries) != 1 {
+		t.Fatalf("queue: %+v %v", q, err)
+	}
+	id := q.Entries[0].ID
+	if run("-list") != 0 || run("-list", "-cluster", "cluster") == 0 || run("-review", id, "-quorum", "1") == 0 {
+		t.Fatal("list or validation failed")
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := guard.NewPlanApproval(plan, "cluster", "alice", []string{"shop"}, false, time.Hour, "reviewed", time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sign(priv); err != nil {
+		t.Fatal(err)
+	}
+	approvalFile, keyFile := filepath.Join(dir, "approval.json"), filepath.Join(dir, "alice.pub")
+	if err := guard.SavePlanApproval(approvalFile, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile, []byte(base64.StdEncoding.EncodeToString(pub)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if run("-review", id, "-approvals", approvalFile, "-trusted-key", keyFile, "-quorum", "1") != 0 {
+		t.Fatal("review failed")
+	}
+	check := []string{"-check", id, "-plan", planFile, "-cluster", "cluster", "-intent-digest", intent, "-trusted-key", keyFile, "-quorum", "1"}
+	if run(check...) != 0 || run("-cancel", id, "-reason", "stop") != 0 || run(check...) == 0 {
+		t.Fatal("eligibility or cancellation failed")
 	}
 }

@@ -45,6 +45,7 @@ const usage = `Usage:
   diamondkube revisions list, inspect or diff saved setup revisions
   diamondkube reconcile validate, reconcile, or run a read-only reconciliation loop with health/evidence
   diamondkube govern   evaluate inheritance, exceptions, proposals, rollouts, approvals, compliance or evidence offline
+  diamondkube queue    record and inspect offline approval-bound remediation proposals
   diamondkube mcp      run the read-only stdio JSON-RPC MCP server for external AI agents
   diamondkube report   write a report for an auditor, with what the cluster really does
   diamondkube version  say which version this is
@@ -116,6 +117,9 @@ func main() {
 	if len(args) > 0 && args[0] == "govern" {
 		os.Exit(govern(args[1:]))
 	}
+	if len(args) > 0 && args[0] == "queue" {
+		os.Exit(remediationQueue(args[1:]))
+	}
 	if len(args) > 0 && args[0] == "mcp" {
 		if len(args) > 1 {
 			fmt.Fprintf(os.Stderr, "diamondkube mcp: unexpected %q\n", args[1])
@@ -162,7 +166,7 @@ func run(args []string) error {
 	f.Usage = func() { fmt.Fprint(f.Output(), help(os.Args[0])+"\nOptions:\n"); f.PrintDefaults() }
 	_ = f.Parse(args) // exits on a mistake
 	if f.NArg() > 0 {
-		return fmt.Errorf("unknown command %q. The commands are check, export, watch, learn, clusters, compare, revisions, reconcile, govern, mcp, report, mutation-lock, mutation-journal and version", f.Arg(0))
+		return fmt.Errorf("unknown command %q. The commands are check, export, watch, learn, clusters, compare, revisions, reconcile, govern, queue, mcp, report, mutation-lock, mutation-journal and version", f.Arg(0))
 	}
 	file, err := filepath.Abs(o.file)
 	if err != nil {

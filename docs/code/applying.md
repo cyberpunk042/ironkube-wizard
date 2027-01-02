@@ -428,3 +428,9 @@ Reads whether an alert would reach a person. Alertmanager's configuration is a t
 [`internal/guard/otel_export.go`](../../internal/guard/otel_export.go)
 
 Renders zero-dependency OpenTelemetry OTLP/JSON `resourceMetrics` payloads (`FormatOTLPMetrics()`) covering reconciliation cycle/health/convergence, policy conflicts, and security-graph summary counts, and posts them over HTTPS (loopback HTTP allowed for tests) via `OTLPExporter`. Wired into `diamondkube reconcile -every -otlp-endpoint`.
+
+### remediation_queue.go
+
+[`internal/guard/remediation_queue.go`](../../internal/guard/remediation_queue.go)
+
+Persists the offline remediation queue as sequenced, digest-linked events. `EnqueueRemediation()` binds an exact plan, cluster UID, intent digest and lifetime; `ReviewQueuedRemediation()` requires externally trusted signed approvals and a non-decreasing quorum; `CancelQueuedRemediation()` records terminal cancellation. `CheckQueuedRemediation()` re-evaluates review eligibility against the independently regenerated plan and current external trust, not a cached authorization. One exclusive hard link publishes each fully written event; a losing concurrent writer must reload. This is neither a live mutation worker nor distributed fencing.

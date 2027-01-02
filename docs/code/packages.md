@@ -19,6 +19,8 @@ Everything around the core. These packages are small on purpose, and each one ca
 
 The commands. Without one, `run()` starts the local server and prints the link. The others are `check()`, `export()`, `watch()`, `learn()`, `clusters()`, `compare()`, `revisions()`, `reconcile()`, `govern()`, `report()` and `mutationLock()`, with one function each. `version` says which release this is, or which commit it was built from. They read their options, call package `guard`, and print the result. [`main_test.go`](../../main_test.go) covers the cluster-free commands: `compare()`'s 0/1/2 exit codes, `revisions()`' list/show/diff flow, `reconcile()`'s offline intent validation, `govern()`'s inheritance, exception, and AI proposal checks, `clusters()`' rejection of an unknown level or missing kubeconfig, and `export()`'s argument checks. Started as a plugin of kubectl, `help()` writes `kubectl diamondkube` in the usage.
 
+[`queue.go`](../../queue.go) implements `remediationQueue()`: offline enqueue, review, list, cancel and explicit revalidation for a subsequent live precheck. The existing protected apply path is unchanged.
+
 **Good to know**
 
 - It only listens on `127.0.0.1`, and makes a new secret at every start.
