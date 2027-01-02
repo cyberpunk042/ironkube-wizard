@@ -37,6 +37,8 @@ Solid arrows describe the implemented control-plane flow. The interactive wizard
 
 ## 1. What we built, and why
 
+The offline remediation queue adds durable proposal and review staging without enabling automated writes. The continuous execution worker remains a separate future phase.
+
 | Change | Why it matters | Current boundary |
 |---|---|---|
 | [Reliable mutation and recovery](#2-reliable-mutation-and-recovery) (through #27) | A security change must not leave a cluster unattended or be silently overwritten after a crash. | Protected mutation APIs, operator recovery, journal archive/prune, read-only HTTP inspection and real-cluster verification tests. |
@@ -244,6 +246,33 @@ Evidence and provenance are persisted by default in `diamondkube-evidence/` and 
 **Interrupted execution:** the pending marker remains if mutation or commit completion cannot be established. Reconciliation refuses to proceed rather than silently adopting live state on restart. Stop the previous writer and any competing writer; use `mutation-lock` and `mutation-journal` to inspect and resolve outstanding mutation evidence, then compare the saved record, revision history, evidence and provenance against the actual cluster. Archive the pending marker outside the setup directory only after an operator has established the correct baseline and reconciled the journal. Re-run a fresh observation and obtain a new approval for any remaining mutations. Do not remove the marker simply because a Lease has disappeared. Recovery is operator-mediated, not automatic rollback.
 
 Existing observation chains created with a kubeconfig context name are not silently rewritten or mixed with UID-based chains. Preserve those old chains and select a new evidence directory when needed. The local marker is cooperative exclusion for the selected setup path; the Kubernetes Lease excludes cooperating cluster writers during mutations. This is not a distributed transaction, API-server fencing, or a guarantee against simultaneous independent changes or power loss.
+
+### Durable remediation proposals and reviews
+
+The local `diamondkube queue` lifecycle is an explicit staging area between planning and future worker execution. It stores a verified remediation plan with its normalized intent digest, stable Kubernetes cluster UID and proposal expiry (at most 24 hours). A queue is a local directory of immutable, sequenced, digest-linked events, not a Kubernetes resource or a distributed message broker.
+
+1. Generate a fresh read-only reconciliation report in approval-required mode. Review the report and capability gaps; only use an executable explicit-approval plan with satisfied capabilities. Extract its `plan` and `compiled.intentDigest` fields from the JSON; the cluster UID is the UID of the target cluster's `kube-system` namespace.
+2. Enqueue the plan, record the returned full ID, and have independent approvers sign the exact plan with the existing `govern -create-approval` workflow.
+3. Review the proposal with explicitly configured trusted public keys and a distinct-approver quorum. Revalidation can increase but never lower the recorded quorum.
+4. Regenerate the report from the same live cluster and intent. Recheck the new plan, cluster UID, intent digest, current trusted keys and quorum before any future live precheck. A changed plan, expired approval, revoked trust, cancellation or insufficient quorum fails closed.
+
+```bash
+diamondkube queue -dir ./remediation-queue -enqueue plan.json \
+  -cluster "$CLUSTER_UID" -intent-digest "$INTENT_DIGEST" -ttl 1h
+diamondkube queue -dir ./remediation-queue -review "$ID" \
+  -approvals alice.json,bob.json -trusted-key alice.pub,bob.pub -quorum 2
+diamondkube queue -dir ./remediation-queue -list
+diamondkube queue -dir ./remediation-queue -check "$ID" -plan fresh-plan.json \
+  -cluster "$CLUSTER_UID" -intent-digest "$INTENT_DIGEST" \
+  -trusted-key alice.pub,bob.pub -quorum 2
+diamondkube queue -dir ./remediation-queue -cancel "$ID" -reason "superseded by new intent"
+```
+
+A historical `reviewed` status is not authorization; `approval-expired` and `expired` are computed when listing. A valid fresh review may replace an expired approval set until the proposal expires, but cancellation is terminal. Duplicate cluster/plan pairs are rejected even after cancellation or expiry within the same queue; repeated proposals require a new queue or a different plan digest. An operator must not use a new queue to bypass review or recovery requirements.
+
+The store bounds event count and size, refuses unexpected or broken chain files, and publishes complete events with an exclusive same-filesystem hard link. Use a private directory on a filesystem supporting hard links; ignore only unpublished staging files. The queue is not resistant to deletion/truncation or complete re-sealing by someone with filesystem write access and does not promise power-loss durability. Back it up and restrict write access. Approval signatures bind the exact plan and cluster, while the queue separately binds intent; this does not extend the signature schema to intent.
+
+**Important:** these commands never contact Kubernetes, reserve execution, or apply policy. The offline eligibility result carries the observed queue head and is a distinct type from execution authorization. It is not live proof, authorization to write, or a claim that an independently supplied plan is fresh. The future worker must still validate the current compiled intent, trust and exception policy, obtain the existing mutation Lease, enforce exact approved payloads and live preconditions, and safely reconcile ambiguous outcomes. The deployed controller remains observe-only.
 
 ### First-class exceptions
 
