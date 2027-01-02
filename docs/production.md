@@ -100,7 +100,7 @@ A setup of this size doesn't fit in a config map as text. DiamondKube packs it, 
 - **A cluster under real load for weeks.**
 - **More than 6,000 pods.** The pretend nodes also don't enforce any rule, so the network itself wasn't measured at that size.
 
-So try it on a copy of your cluster first, and begin with **Only report**.
+So try it on a copy of your cluster first, and begin with **Only report**. See the [managed-cloud validation runbook](cloud-validation.md) for step-by-step EKS, AKS, GKE, and release-provenance verification checklists.
 
 ## A managed cloud cluster
 
