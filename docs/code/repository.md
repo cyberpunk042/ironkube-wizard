@@ -173,6 +173,7 @@ The release also writes [`Formula/diamondkube.rb`](../../Formula/diamondkube.rb)
 | [`git.md`](../git.md) | Exporting to an infrastructure repository, and Argo CD |
 | [`watching.md`](../watching.md) | The watcher, Slack, email and Prometheus |
 | [`production.md`](../production.md) | What to look at before you rely on it |
+| [`cloud-validation.md`](../cloud-validation.md) | Step-by-step EKS, AKS, GKE, soak, and Sigstore release-provenance validation runbook (all cloud scenarios marked untested until run) |
 | [`clusters.md`](../clusters.md) | Several clusters |
 | [`reports.md`](../reports.md) | The report for auditors |
 | [`tools.md`](../tools.md) | Which tools it knows, and which were tested |
