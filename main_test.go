@@ -183,6 +183,7 @@ spec:
 		{"-leader-elect"},
 		{"-watch"},
 		{"-audit-log", filepath.Join(dir, "audit.jsonl")},
+		{"-audit-webhook", "https://example.com/audit"},
 		{"-flux-out", filepath.Join(dir, "flux")},
 		{"-flux-source", "infra"},
 		{"-evidence-dir", dir + "/ev"},
@@ -524,6 +525,47 @@ func TestGovernCLI(t *testing.T) {
 	}
 	if got := govern([]string{"-intent-revisions", irDir}); got != 0 {
 		t.Fatalf("intent-revisions valid: got %d, want 0", got)
+	}
+	exExp := time.Now().UTC().Add(30 * 24 * time.Hour)
+	signedEx, err := guard.NewSignedSecurityException(&guard.SecurityException{
+		APIVersion: guard.SecurityExceptionAPIVersion,
+		Kind:       guard.SecurityExceptionKind,
+		Metadata:   guard.IntentMetadata{Name: "cli-ex"},
+		Spec: guard.SecurityExceptionSpec{
+			Workload: "shop/web", Control: "non-root", Justification: "vendor", Owner: "shop",
+			ExpiresAt: &exExp, ApprovalRequired: true, ApprovedBy: "alice",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	privBytes, err := os.ReadFile(privFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	privRaw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(privBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := signedEx.Sign(ed25519.PrivateKey(privRaw)); err != nil {
+		t.Fatal(err)
+	}
+	signedExPath := filepath.Join(dir, "signed-ex.json")
+	if err := guard.SaveSignedSecurityException(signedExPath, signedEx); err != nil {
+		t.Fatal(err)
+	}
+	if got := govern([]string{"-verify-exception", signedExPath, "-trusted-key", pubFile}); got != 0 {
+		t.Fatalf("verify-exception valid: got %d, want 0", got)
+	}
+	if err := signedEx.Revoke("fixed", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	revokedExPath := filepath.Join(dir, "revoked-ex.json")
+	if err := guard.SaveSignedSecurityException(revokedExPath, signedEx); err != nil {
+		t.Fatal(err)
+	}
+	if got := govern([]string{"-verify-exception", revokedExPath, "-trusted-key", pubFile}); got != 1 {
+		t.Fatalf("verify-exception revoked: got %d, want 1", got)
 	}
 	if got := clusters([]string{"-intent", filepath.Join(dir, "x.yaml")}); got != 2 {
 		t.Fatalf("clusters -intent without -posture: got %d, want 2", got)
