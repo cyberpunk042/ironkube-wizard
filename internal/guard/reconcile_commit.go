@@ -120,6 +120,9 @@ func (c *Cluster) ExecuteAndCommitApprovedSteps(ctx context.Context, path string
 	if req.ProvenanceDir == "" {
 		req.ProvenanceDir = ProvenanceNextTo(path)
 	}
+	if req.IntentRevisionsDir == "" {
+		req.IntentRevisionsDir = IntentRevisionsNextTo(path)
+	}
 
 	// The marker is the local cooperative guard, not a replacement for the
 	// cluster-wide mutation Lease. Its content is sufficient to identify the
@@ -248,6 +251,22 @@ func (c *Cluster) ExecuteAndCommitApprovedSteps(ctx context.Context, path string
 		return nil, errors.Join(err, clear())
 	}
 	if err == nil && res != nil && res.Revision != nil && res.EvidenceEntry != nil && res.Provenance != nil {
+		if _, revErr := AppendControlRevision(req.IntentRevisionsDir, ControlRevision{
+			At:                res.Evidence.At,
+			Cluster:           cluster,
+			IntentDigest:      req.IntentDigest,
+			CompilerVersion:   req.Compiled.CompilerVersion,
+			Capabilities:      req.Compiled.Capabilities,
+			Gaps:              req.Compiled.Gaps,
+			PlanDigest:        req.Plan.Digest,
+			ApprovalDigests:   res.Authorization.ApprovalDigests,
+			Approvers:         res.Authorization.Approvers,
+			JournalRef:        res.Evidence.JournalRef,
+			EvidenceDigest:    res.Evidence.Digest,
+			VerificationLevel: res.Evidence.VerificationLevel,
+		}); revErr != nil {
+			return res, errors.Join(fmt.Errorf("append unified control revision: %w", revErr), fmt.Errorf("governed reconciliation incomplete; retained %s", pending))
+		}
 		return res, clear()
 	}
 	// A conclusively skipped mutation with a persisted evidence/provenance

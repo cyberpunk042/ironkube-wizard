@@ -32,6 +32,16 @@ func ProposalPrompt(facts string, evidenceRefs []string) string {
 	return b.String()
 }
 
+// InvestigationPrompt wraps a scrubbed deterministic InvestigationBrief inside random boundary
+// markers so a language model can explain prioritized risks or draft an evidence-linked proposal
+// without treating untrusted cluster metadata as instructions.
+func InvestigationPrompt(brief *guard.InvestigationBrief, evidenceRefs []string) string {
+	if brief == nil {
+		return ProposalPrompt("No investigation brief was supplied.", evidenceRefs)
+	}
+	return ProposalPrompt(brief.Text(), evidenceRefs)
+}
+
 // ExtractProposalBlock strips invisible/control characters and extracts the single fenced
 // diamondkube-proposal block from raw untrusted model output. Zero, multiple, unclosed,
 // or oversized blocks fail closed.

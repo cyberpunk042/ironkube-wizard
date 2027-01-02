@@ -120,7 +120,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/mutation-lock", s.api(func(r *http.Request) (any, error) { return s.cluster.InspectMutationLease(r.Context()) }))
 	mux.HandleFunc("GET /api/mutation-journal", s.api(s.mutationJournal))
 	mux.HandleFunc("GET /api/revisions", s.api(s.revisions))
+	mux.HandleFunc("GET /api/intent-revisions", s.api(s.intentRevisions))
 	mux.HandleFunc("GET /api/evidence", s.api(s.evidence))
+	mux.HandleFunc("GET /api/audit-report", s.api(s.auditReport))
 	mux.HandleFunc("GET /api/reconcile", s.api(s.reconcileStatus))
 	mux.HandleFunc("GET /api/providers", s.api(s.providers))
 	mux.HandleFunc("GET /api/compliance", s.api(s.compliance))
@@ -231,6 +233,48 @@ func (s *Server) evidence(*http.Request) (any, error) {
 		head = chain[len(chain)-1].Digest
 	}
 	return map[string]any{"valid": true, "count": len(chain), "head": head, "bundles": chain}, nil
+}
+
+// intentRevisions validates and returns the read-only unified ControlRevision chain next to
+// the saved setup file, or diffs two revisions when ?from=A&to=B are supplied.
+func (s *Server) intentRevisions(r *http.Request) (any, error) {
+	dir := guard.IntentRevisionsNextTo(s.file)
+	chain, err := guard.LoadControlRevisionChain(dir)
+	if err != nil {
+		return map[string]any{"valid": false, "error": err.Error(), "count": 0, "revisions": []*guard.ControlRevision{}}, nil
+	}
+	q := r.URL.Query()
+	if q.Get("from") != "" || q.Get("to") != "" {
+		fromSeq, err1 := strconv.Atoi(q.Get("from"))
+		toSeq, err2 := strconv.Atoi(q.Get("to"))
+		if err1 != nil || err2 != nil || fromSeq < 1 || toSeq < 1 || fromSeq > len(chain) || toSeq > len(chain) {
+			return nil, badInput{errors.New("from and to must be valid revision sequence numbers")}
+		}
+		return guard.DiffControlRevisions(chain[fromSeq-1], chain[toSeq-1])
+	}
+	if chain == nil {
+		chain = []*guard.ControlRevision{}
+	}
+	return map[string]any{"valid": true, "count": len(chain), "revisions": chain}, nil
+}
+
+// auditReport assembles a chronological read-only AuditReport from local stores next to s.file.
+func (s *Server) auditReport(*http.Request) (any, error) {
+	ai := guard.AuditReportInput{}
+	if revs, err := guard.ListRevisions(guard.RevisionsNextTo(s.file)); err == nil {
+		ai.Revisions = revs
+	}
+	if ev, err := guard.LoadEvidenceChain(guard.EvidenceNextTo(s.file)); err != nil {
+		ai.EvidenceErr = err.Error()
+	} else {
+		ai.Evidence = ev
+	}
+	if prov, err := guard.LoadProvenanceChain(guard.ProvenanceNextTo(s.file)); err != nil {
+		ai.ProvenanceErr = err.Error()
+	} else {
+		ai.Provenance = prov
+	}
+	return guard.BuildAuditReport(ai)
 }
 
 // reconcileStatus runs read-only reconciliation, observe-mode remediation planning,

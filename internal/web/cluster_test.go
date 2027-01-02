@@ -302,13 +302,23 @@ func TestControlPlaneReadOnlyEndpoints(t *testing.T) {
 		t.Fatalf("expected valid=false on tampered evidence: %s", evBad.Body)
 	}
 
-	// Read-only /api/providers, /api/compliance, and /api/graph enforce auth and reject POST.
-	for _, p := range []string{"/api/providers", "/api/compliance", "/api/graph"} {
+	// Read-only /api/providers, /api/compliance, /api/graph, /api/intent-revisions, and /api/audit-report enforce auth and reject POST.
+	for _, p := range []string{"/api/providers", "/api/compliance", "/api/graph", "/api/intent-revisions", "/api/audit-report"} {
 		want(t, do(t, h, http.MethodGet, p, "", ""), http.StatusUnauthorized)
 		rec := do(t, h, http.MethodPost, p, "{}", "test-token")
 		if rec.Code >= 200 && rec.Code < 300 {
 			t.Fatalf("POST accepted on read-only %s: %s", p, rec.Body)
 		}
+	}
+	ir := do(t, h, http.MethodGet, "/api/intent-revisions", "", "test-token")
+	want(t, ir, http.StatusOK)
+	if !strings.Contains(ir.Body.String(), `"valid":true`) {
+		t.Fatalf("unexpected /api/intent-revisions response: %s", ir.Body)
+	}
+	ar := do(t, h, http.MethodGet, "/api/audit-report", "", "test-token")
+	want(t, ar, http.StatusOK)
+	if !strings.Contains(ar.Body.String(), "not a certification") {
+		t.Fatalf("expected non-certification disclaimer in /api/audit-report: %s", ar.Body)
 	}
 	provs := do(t, h, http.MethodGet, "/api/providers", "", "test-token")
 	want(t, provs, http.StatusOK)
