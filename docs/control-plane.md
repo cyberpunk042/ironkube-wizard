@@ -6,7 +6,7 @@ DiamondKube was built to discover, harden, verify and continuously monitor Kuber
 
 The next objective is to answer a harder question: **how do we keep an explicitly desired security posture working, across changing clusters, while making security changes safe, governed, observable and recoverable?**
 
-This guide explains the architecture built through PR #73 (control-plane integrity, deployed observe-only controller recovery smoke testing in CI, fleet posture/rollout/audit tooling, and the multi-domain security graph), why each component exists, what operators can already use, and what is still a production-deployment or cloud-validation task. The [original plan](plan.md) remains useful for its original requirements and security coverage.
+This guide explains the architecture built through PR #79 (control-plane integrity, deployed observe-only controller recovery smoke testing in CI, fleet posture/rollout/audit tooling, multi-domain security graph and impact simulation, M-of-N quorum approvals and exception enforcement, hash-chained audit sinks, unified `ControlRevision` store, and the read-only Control-Plane UI panel), why each component exists, what operators can already use, and what is still a production-deployment or cloud-validation task. The [original plan](plan.md) remains useful for its original requirements and security coverage.
 
 ## The vision
 

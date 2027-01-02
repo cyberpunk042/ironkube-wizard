@@ -759,6 +759,7 @@ const ACTIONS = {
   ...PROPOSE_ACTIONS,
   ...RIGHTS_ACTIONS,
   ...FLEET_ACTIONS,
+  ...CONTROL_ACTIONS,
   ...MOVE_ACTIONS, ...RETIRED_ACTIONS,
   ...RUN_ACTIONS,
   home: () => { state.holes = null; state.asks = false; go(0); },
@@ -1008,7 +1009,7 @@ function home() {
         ${f.id === 'vulnerabilities' && f.facts.some(x => x.kind === 'good') ? '<button data-do="holes" class="btn-soft mt-4">See every app</button>' : ''}
         ${f.next ? `<div class="mt-5 pt-5 border-t border-slate-800"><h4 class="label mb-2">Next step</h4>${step(f.next)}</div>` : ''}
         <div class="mt-5 pt-5 border-t border-slate-800"><h4 class="label">The levels</h4><ol class="mt-2 space-y-2">${f.goals.map((g, i) => `<li class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm ${f.level > i ? 'text-slate-200' : 'text-slate-400'}">${chip(f.level > i ? LEVEL_COLOR[i + 1] : 'grey', LEVELS[i + 1])}<span class="min-w-0">${esc(g)}</span>${i >= f.limit ? '<span class="text-xs text-slate-400">(DiamondKube can’t judge this yet)</span>' : ''}</li>`).join('')}</ol></div>
-      </div></div>${overTime(d)}${production(d, step)}${auditors()}${fleetCard()}`;
+      </div></div>${overTime(d)}${production(d, step)}${auditors()}${fleetCard()}${controlCard()}`;
 }
 
 // How the levels changed: a bar for each side, and every change in words.
