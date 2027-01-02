@@ -486,6 +486,9 @@ func TestGovernCLI(t *testing.T) {
 	if got := govern([]string{"-rollout-state", rsPath}); got != 0 {
 		t.Fatalf("rollout-state initial: got %d, want 0", got)
 	}
+	if got := govern([]string{"-rollout-state", rsPath, "-max-ready", "1"}); got != 0 {
+		t.Fatalf("rollout-state max-ready dry-run: got %d, want 0", got)
+	}
 	if got := govern([]string{"-rollout-state", rsPath, "-update-cluster", "dev-1", "-update-status", "succeeded", "-update-verified"}); got != 0 {
 		t.Fatalf("rollout-state promote dev-1: got %d, want 0", got)
 	}
@@ -566,6 +569,21 @@ func TestGovernCLI(t *testing.T) {
 	}
 	if got := govern([]string{"-verify-exception", revokedExPath, "-trusted-key", pubFile}); got != 1 {
 		t.Fatalf("verify-exception revoked: got %d, want 1", got)
+	}
+	rawExPath := write("raw-ex.yaml", "apiVersion: diamondkube.io/v1alpha1\nkind: SecurityException\nmetadata:\n  name: raw-ex\nspec:\n  workload: shop/web\n  control: non-root\n  justification: vendor\n  owner: shop\n  expiresAt: "+exExp.Format(time.RFC3339)+"\n  approvalRequired: true\n  approvedBy: alice\n")
+	cliSignedEx := filepath.Join(dir, "cli-signed-ex.json")
+	if got := govern([]string{"-sign-exception", rawExPath, "-sign-key", privFile, "-out", cliSignedEx}); got != 0 {
+		t.Fatalf("sign-exception: got %d, want 0", got)
+	}
+	if got := govern([]string{"-verify-exception", cliSignedEx, "-trusted-key", pubFile}); got != 0 {
+		t.Fatalf("verify CLI-signed exception: got %d, want 0", got)
+	}
+	cliRevokedEx := filepath.Join(dir, "cli-revoked-ex.json")
+	if got := govern([]string{"-revoke-exception", cliSignedEx, "-reason", "upgraded", "-out", cliRevokedEx}); got != 0 {
+		t.Fatalf("revoke-exception: got %d, want 0", got)
+	}
+	if got := govern([]string{"-verify-exception", cliRevokedEx, "-trusted-key", pubFile}); got != 1 {
+		t.Fatalf("verify CLI-revoked exception: got %d, want 1", got)
 	}
 	if got := clusters([]string{"-intent", filepath.Join(dir, "x.yaml")}); got != 2 {
 		t.Fatalf("clusters -intent without -posture: got %d, want 2", got)

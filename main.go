@@ -821,8 +821,10 @@ func reconcile(args []string) int {
 		proposal   *guard.GitOpsProposal
 		pushedPR   *guard.Proposal
 		simulation *guard.PlanSimulation
+		conflicts  *guard.ConflictReport
 	)
 	if *simulate {
+		conflicts = guard.DetectPolicyConflicts(report)
 		gin := guard.GraphInput{Report: report, Posture: posture}
 		if paths, pErr := c.Paths(ctx, ""); pErr == nil {
 			gin.Paths = paths
@@ -915,6 +917,9 @@ func reconcile(args []string) int {
 		if simulation != nil {
 			out["simulation"] = simulation
 		}
+		if conflicts != nil {
+			out["conflicts"] = conflicts
+		}
 		if code := writeJSON(out); code != 0 {
 			return code
 		}
@@ -929,6 +934,10 @@ func reconcile(args []string) int {
 		fmt.Print(report.Text())
 		fmt.Println()
 		fmt.Print(plan.Text())
+		if conflicts != nil {
+			fmt.Println()
+			fmt.Print(conflicts.Text())
+		}
 		if simulation != nil {
 			fmt.Println()
 			fmt.Print(simulation.Text())
@@ -1263,6 +1272,9 @@ func govern(args []string) int {
 	verifyApproval := f.String("verify-approval", "", "PlanApproval YAML/JSON file to verify offline")
 	verifyAuditLog := f.String("verify-audit-log", "", "JSONL audit log file to verify offline")
 	verifyException := f.String("verify-exception", "", "SignedSecurityException YAML/JSON file to verify and evaluate offline")
+	signException := f.String("sign-exception", "", "SecurityException YAML/JSON file to wrap and sign with Ed25519 (requires -sign-key, -out)")
+	revokeException := f.String("revoke-exception", "", "SignedSecurityException YAML/JSON file to revoke offline (requires -reason, -out)")
+	maxReady := f.Int("max-ready", 0, "optional dry-run batch cap for -rollout-state preview via CoordinateRollout")
 	intentRevisions := f.String("intent-revisions", "", "directory containing a diamondkube-intent-revisions ControlRevision chain to verify offline")
 	retainDays := f.Int("retain-days", 0, "optional read-only retention preview age in days for -evidence")
 	keepMin := f.Int("keep-min", 1, "minimum newest bundles to keep for -evidence -retain-days")
@@ -1318,21 +1330,27 @@ func govern(args []string) int {
 	if (*archivePath != "" || *confirmDigest != "") && (*evidence == "" || *retainDays == 0 || *archivePath == "" || *confirmDigest == "") {
 		return fail(errors.New("-archive and -confirm-digest must both be provided with -evidence and -retain-days"))
 	}
+	if *maxReady < 0 {
+		return fail(errors.New("-max-ready must be non-negative"))
+	}
+	if *maxReady > 0 && *rolloutState == "" {
+		return fail(errors.New("-max-ready requires -rollout-state"))
+	}
 	modes := 0
-	for _, s := range []string{*inherit, *exceptions, *proposal, *rollout, *rolloutState, *evidence, *provenance, *verifyApproval, *verifyAuditLog, *verifyException, *intentRevisions, *compliance, *keygenDir, *createApproval, *anchorEvidence} {
+	for _, s := range []string{*inherit, *exceptions, *proposal, *rollout, *rolloutState, *evidence, *provenance, *verifyApproval, *verifyAuditLog, *verifyException, *signException, *revokeException, *intentRevisions, *compliance, *keygenDir, *createApproval, *anchorEvidence} {
 		if s != "" {
 			modes++
 		}
 	}
 	if *auditReport {
-		if modes > 0 && (*inherit != "" || *exceptions != "" || *proposal != "" || *rollout != "" || *verifyApproval != "" || *verifyAuditLog != "" || *verifyException != "" || *intentRevisions != "" || *keygenDir != "" || *createApproval != "" || *anchorEvidence != "") {
+		if modes > 0 && (*inherit != "" || *exceptions != "" || *proposal != "" || *rollout != "" || *verifyApproval != "" || *verifyAuditLog != "" || *verifyException != "" || *signException != "" || *revokeException != "" || *intentRevisions != "" || *keygenDir != "" || *createApproval != "" || *anchorEvidence != "") {
 			return fail(errors.New("-audit-report only combines with -evidence, -provenance, -rollout-state, -compliance, -posture, -revisions-file and -cluster"))
 		}
 		if *asJSON && *asMarkdown {
 			return fail(errors.New("use either -json or -markdown, not both"))
 		}
 	} else if modes != 1 {
-		return fail(errors.New("specify exactly one of -inherit, -exceptions, -proposal, -rollout, -rollout-state, -evidence, -provenance, -verify-approval, -verify-audit-log, -verify-exception, -intent-revisions, -compliance, -keygen, -create-approval, -anchor-evidence or -audit-report"))
+		return fail(errors.New("specify exactly one of -inherit, -exceptions, -proposal, -rollout, -rollout-state, -evidence, -provenance, -verify-approval, -verify-audit-log, -verify-exception, -sign-exception, -revoke-exception, -intent-revisions, -compliance, -keygen, -create-approval, -anchor-evidence or -audit-report"))
 	}
 	loadTrustedKey := loadEd25519PublicKey
 	loadPrivateKey := func(path string) (ed25519.PrivateKey, error) {
@@ -1512,6 +1530,31 @@ func govern(args []string) int {
 			fmt.Fprintln(os.Stderr, "diamondkube govern:", err)
 			return 1
 		}
+		if *maxReady > 0 {
+			if *updateCluster != "" {
+				return fail(errors.New("-max-ready cannot be combined with -update-cluster"))
+			}
+			dry, err := guard.CoordinateRollout(context.Background(), guard.RolloutCoordinatorConfig{
+				State:    st,
+				MaxReady: *maxReady,
+				DryRun:   true,
+			})
+			if err != nil {
+				return fail(err)
+			}
+			if *asJSON {
+				if code := writeJSON(dry); code != 0 {
+					return code
+				}
+			} else {
+				fmt.Printf("Dry-run rollout batch (max-ready=%d): %v (halted=%v complete=%v)\n",
+					*maxReady, dry.Attempted, dry.Halted, dry.Complete)
+			}
+			if dry.Halted {
+				return 1
+			}
+			return 0
+		}
 		if *updateCluster != "" {
 			if *updateStatus == "" {
 				return fail(errors.New("-update-cluster requires -update-status"))
@@ -1601,6 +1644,60 @@ func govern(args []string) int {
 			return writeJSON(events)
 		}
 		fmt.Printf("Verified %d audit event(s) in %s\n", len(events), *verifyAuditLog)
+		return 0
+	}
+
+	if *signException != "" {
+		if *signKey == "" || *outPath == "" {
+			return fail(errors.New("-sign-exception requires -sign-key and -out"))
+		}
+		eb, err := os.ReadFile(*signException)
+		if err != nil {
+			return fail(err)
+		}
+		ex, err := guard.ParseSecurityException(eb)
+		if err != nil {
+			return fail(err)
+		}
+		se, err := guard.NewSignedSecurityException(ex)
+		if err != nil {
+			return fail(err)
+		}
+		priv, err := loadPrivateKey(*signKey)
+		if err != nil {
+			return fail(err)
+		}
+		if err := se.Sign(priv); err != nil {
+			return fail(err)
+		}
+		if err := guard.SaveSignedSecurityException(*outPath, se); err != nil {
+			return fail(err)
+		}
+		if *asJSON {
+			return writeJSON(se)
+		}
+		fmt.Printf("Signed exception %s (%s) to %s\n", ex.Metadata.Name, se.Digest[:12], *outPath)
+		return 0
+	}
+
+	if *revokeException != "" {
+		if *reason == "" || *outPath == "" {
+			return fail(errors.New("-revoke-exception requires -reason and -out"))
+		}
+		se, err := guard.LoadSignedSecurityException(*revokeException)
+		if err != nil {
+			return fail(err)
+		}
+		if err := se.Revoke(*reason, time.Now()); err != nil {
+			return fail(err)
+		}
+		if err := guard.SaveSignedSecurityException(*outPath, se); err != nil {
+			return fail(err)
+		}
+		if *asJSON {
+			return writeJSON(se)
+		}
+		fmt.Printf("Revoked exception %s to %s\n", se.Exception.Metadata.Name, *outPath)
 		return 0
 	}
 

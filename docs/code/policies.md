@@ -167,6 +167,12 @@ Computes deterministic blast-radius indicators (`PlanImpact`) for a `Remediation
 
 Simulates graph-backed policy change impact (`SimulatePlanImpact()`) across a `RemediationPlan` before approval, tracing every step through `SecurityGraph` edges to highlight affected internet-exposed workloads, exploited CVEs, reachable cloud IAM roles, AI lethal-trifecta workloads, and explicit unknown effects (with a decision-support-only disclaimer).
 
+### policy_conflicts.go
+
+[`internal/guard/policy_conflicts.go`](../../internal/guard/policy_conflicts.go)
+
+Detects static policy overlaps and writer tensions (`DetectPolicyConflicts()`) across a `ThreeWayReport`: mixed GitOps/direct writers, ownership conflicts, multi-provider network policy overlaps, and cluster-wide policies coinciding with retiring namespace policies. Included in `diamondkube reconcile -simulate`.
+
 ### security_graph.go
 
 [`internal/guard/security_graph.go`](../../internal/guard/security_graph.go)
