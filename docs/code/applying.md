@@ -422,3 +422,9 @@ Connects those numbers to the Prometheus and Grafana that you have. A Prometheus
 [`internal/guard/alertmanager.go`](../../internal/guard/alertmanager.go)
 
 Reads whether an alert would reach a person. Alertmanager's configuration is a tree of routes, and an alert can end at a receiver that does nothing. `heardBy()` follows the alert through the tree. What it can't read counts as "nobody".
+
+### otel_export.go
+
+[`internal/guard/otel_export.go`](../../internal/guard/otel_export.go)
+
+Renders zero-dependency OpenTelemetry OTLP/JSON `resourceMetrics` payloads (`FormatOTLPMetrics()`) covering reconciliation cycle/health/convergence, policy conflicts, and security-graph summary counts, and posts them over HTTPS (loopback HTTP allowed for tests) via `OTLPExporter`. Wired into `diamondkube reconcile -every -otlp-endpoint`.

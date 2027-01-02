@@ -69,11 +69,15 @@ function controlReconcileView(rec) {
   const rep = rec.value?.report || {};
   const plan = rec.value?.plan || {};
   const sim = rec.value?.simulation;
+  const conflicts = rec.value?.conflicts;
   const converged = rep.status === 'converged';
   const lines = [
     `<div class="flex flex-wrap items-center gap-2 text-sm">${controlChip(converged, 'Converged', rep.status || 'unknown')}${plan.overallRisk ? chip('grey', `risk: ${plan.overallRisk}`) : ''}${plan.decision ? chip('grey', plan.decision) : ''}</div>`,
     `<p class="text-xs text-slate-400 mt-1">${count((rep.items || []).length, 'policy')} checked, ${count((plan.steps || []).length, 'remediation step')} proposed.</p>`,
   ];
+  if (conflicts && (conflicts.conflicts || []).length > 0) {
+    lines.push(`<p class="text-xs text-amber-300 mt-1">Conflicts: ${esc(conflicts.high || 0)} high, ${esc(conflicts.medium || 0)} medium, ${esc(conflicts.info || 0)} info.</p>`);
+  }
   if (sim) {
     lines.push(`<p class="text-xs text-slate-300 mt-1">Simulation: ${count(sim.totalWorkloads || 0, 'workload')} (${esc(sim.exposedWorkloads || 0)} exposed, ${esc(sim.vulnerableWorkloads || 0)} vulnerable, ${esc(sim.cloudIdentities || 0)} cloud roles, ${esc(sim.aiLethalWorkloads || 0)} AI trifecta).</p>`);
     if (sim.disclaimer) lines.push(`<p class="text-xs text-slate-400 mt-0.5">${esc(sim.disclaimer)}</p>`);
